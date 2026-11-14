@@ -6,6 +6,7 @@ tcllib
 cffi
 tjson
 tkdnd
+tkcapture
 crypto
 tbcload
 tclcompiler

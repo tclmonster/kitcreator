@@ -5,6 +5,7 @@ tk
 tcllib
 kitdll
 tkdnd
+tkcapture
 crypto
 tbcload
 tclcompiler
