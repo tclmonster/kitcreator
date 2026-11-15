@@ -293,6 +293,14 @@ fi
 		echo "Running: ${MAKE:-make} install $private_headers"
 		${MAKE:-make} install $private_headers || continue
 
+		# Tk configured in macosx defines MAC_OSX_TK in tkConfig.h rather
+		# than TK_DEFS, where TEA extensions look for it
+		if grep '^#define MAC_OSX_TK 1' tkConfig.h >/dev/null 2>&1; then
+			tkconfigsh="${INSTDIR}/lib/tkConfig.sh"
+			sed "s@^TK_DEFS='\(.*\)'\$@TK_DEFS='\1 -DMAC_OSX_TK=1'@" "${tkconfigsh}" > "${tkconfigsh}.new" &&
+				mv "${tkconfigsh}.new" "${tkconfigsh}"
+		fi
+
 		# Update to include resources, if found
 		if [ "${dir}" = "win" ]; then
 			echo ' *** Importing user-specified icon'
