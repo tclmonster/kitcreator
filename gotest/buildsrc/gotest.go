@@ -16,6 +16,13 @@ func Gotest_Init(interp *C.Tcl_Interp) C.int {
 	return C.cgo_Tcl_PkgProvide(interp, C.CString("gotest"), C.CString("1.0"))
 }
 
+// gotest::hello only reports the Go version, so safe interps get it too.
+//
+//export Gotest_SafeInit
+func Gotest_SafeInit(interp *C.Tcl_Interp) C.int {
+	return Gotest_Init(interp)
+}
+
 //export GotestHelloObjCmd
 func GotestHelloObjCmd(clientData C.ClientData, interp *C.Tcl_Interp, objc C.int, objv C.Tcl_ObjArgs) C.int {
 	msg := fmt.Sprintf("Hello from Go %s!", runtime.Version())

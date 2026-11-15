@@ -163,6 +163,25 @@ AC_DEFUN(DC_DO_STATIC_LINK_LIBCXX, [
 	])
 ])
 
+dnl DC_ADD_STATIC_PACKAGE(init function, safe init function or NULL): append its
+dnl Tcl_StaticPackage() call to libs_static_packages.  Uses the lowercase shell
+dnl function from DC_FIND_TCLKIT_LIBS
+AC_DEFUN(DC_ADD_STATIC_PACKAGE, [
+	static_package_name="`echo "$1" | sed 's/_Init$//'`"
+	static_package_dir="../../../`lowercase "${static_package_name}"`"
+	if test -f "${static_package_dir}/inst/tcl-pkg-name"; then
+		static_package_name="`cat "${static_package_dir}/inst/tcl-pkg-name"`"
+	fi
+	libs_static_packages="${libs_static_packages}	Tcl_StaticPackage(0, \"${static_package_name}\", $1, $2);
+"
+])
+
+dnl DC_IS_FUNC_DEFINED(library files, function): succeed if a library defines
+dnl the function, with or without a leading underscore
+AC_DEFUN(DC_IS_FUNC_DEFINED, [${NM} $1 2>/dev/null | grep -q " T _\{0,1\}$2\$"])
+
+dnl Expanded inside DC_FIND_TCLKIT_LIBS, which defines the case helpers and
+dnl libs_static_packages
 AC_DEFUN(DC_FIND_GOKIT_LIBS, [
 	if test "${HAVE_GO}" = "yes"; then
 		dnl Assemble the Go package for the target: flatten gokit/_unix or gokit/_win
@@ -211,12 +230,19 @@ AC_DEFUN(DC_FIND_GOKIT_LIBS, [
 			gokit_cflags="${gokit_cflags} -I`cd "${gopkgdir}" && pwd`"
 			gokit_found="${gokit_found} ${gopkg_ext}"
 
-			gopkg_ext_ucase="`echo "${gopkg_ext}" | dd conv=ucase 2>/dev/null`"
-			gopkg_initfunc="`echo "${gopkg_ext_ucase}" | cut -c 1``echo "${gopkg_ext}" | cut -c 2-`_Init"
+			gopkg_initfunc="`titlecase "${gopkg_ext}"`_Init"
 
-			if grep -q "${gopkg_initfunc}" ${gopkgdir}/*.go 2>/dev/null; then
+			if grep -q "^//export ${gopkg_initfunc}\$" ${gopkgdir}/*.go 2>/dev/null; then
 				echo "extern int ${gopkg_initfunc}(Tcl_Interp *);" >> kitInit-libs.h
-				libs_init_funcs="${libs_init_funcs} ${gopkg_initfunc}"
+
+				gopkg_safeinitfunc="`echo "${gopkg_initfunc}" | sed 's/_Init$/_SafeInit/'`"
+				if grep -q "^//export ${gopkg_safeinitfunc}\$" ${gopkgdir}/*.go 2>/dev/null; then
+					echo "extern int ${gopkg_safeinitfunc}(Tcl_Interp *);" >> kitInit-libs.h
+				else
+					gopkg_safeinitfunc='NULL'
+				fi
+
+				DC_ADD_STATIC_PACKAGE([${gopkg_initfunc}], [${gopkg_safeinitfunc}])
 			fi
 		done
 
@@ -275,8 +301,22 @@ AC_DEFUN(DC_FIND_TCLKIT_LIBS, [
 	dnl We will need this for the Tcl project, which we will always have
 	DC_CHECK_FOR_WHOLE_ARCHIVE
 
+	titlecase() {
+		awk -v word="$[]1" 'BEGIN {
+			print toupper(substr(word, 1, 1)) substr(word, 2)
+		}'
+	}
+
+	uppercase() {
+		awk -v word="$[]1" 'BEGIN { print toupper(word) }'
+	}
+
+	lowercase() {
+		awk -v word="$[]1" 'BEGIN { print tolower(word) }'
+	}
+
 	echo '/* Dynamically generated. */' > kitInit-libs.h
-	libs_init_funcs=""
+	libs_static_packages=""
 
 	for projdir in ../../../*/; do
 		proj="`basename "${projdir}"`"
@@ -424,18 +464,31 @@ AC_DEFUN(DC_FIND_TCLKIT_LIBS, [
 			if test -n "${projlibfilesnostub}"; then
 				for subproj in $subprojs; do
 					AC_MSG_CHECKING([for init functions for ${subproj}])
-					subprojucase="`echo ${subproj} | dd conv=ucase 2>/dev/null`"
-					subprojtcase="`echo ${subprojucase} | cut -c 1``echo ${subproj} | cut -c 2-`"
-					lib_init_func="${subprojtcase}_Init"
+					lib_init_func="`titlecase "${subproj}"`_Init"
 					if test -f "${projdir}/inst/tcl-init-func"; then
 						lib_init_func="`cat "${projdir}/inst/tcl-init-func"`"
 					fi
 
-					echo "#define KIT_INCLUDES_${subprojucase}" >> kitInit-libs.h
-					echo "Tcl_AppInitProc ${lib_init_func};" >> kitInit-libs.h
+					lib_safeinit_func='NULL'
+					case "${lib_init_func}" in
+						*_Init)
+							lib_safeinit_candidate="`echo "${lib_init_func}" | sed 's/_Init$/_SafeInit/'`"
+							if DC_IS_FUNC_DEFINED([${projlibfilesnostub}], [${lib_safeinit_candidate}]); then
+								lib_safeinit_func="${lib_safeinit_candidate}"
+							fi
+							;;
+					esac
 
-					libs_init_funcs="${libs_init_funcs} ${lib_init_func}"
-					AC_MSG_RESULT([${lib_init_func}])
+					echo "#define KIT_INCLUDES_`uppercase "${subproj}"`" >> kitInit-libs.h
+					echo "Tcl_AppInitProc ${lib_init_func};" >> kitInit-libs.h
+					if test "${lib_safeinit_func}" != 'NULL'; then
+						echo "Tcl_AppInitProc ${lib_safeinit_func};" >> kitInit-libs.h
+						AC_MSG_RESULT([${lib_init_func} ${lib_safeinit_func}])
+					else
+						AC_MSG_RESULT([${lib_init_func} (no safe init)])
+					fi
+
+					DC_ADD_STATIC_PACKAGE([${lib_init_func}], [${lib_safeinit_func}])
 				done
 			fi
 		fi
@@ -449,14 +502,7 @@ AC_DEFUN(DC_FIND_TCLKIT_LIBS, [
 
 	echo '' >> kitInit-libs.h
 	echo 'static void _Tclkit_GenericLib_Init(void) {' >> kitInit-libs.h
-	for lib_init_func in ${libs_init_funcs}; do
-		proj="`echo ${lib_init_func} | sed 's@_Init$$@@@'`"
-		projdir="../../../`echo ${proj} | dd conv=lcase 2>/dev/null`"
-		if test -f "${projdir}/inst/tcl-pkg-name"; then
-			proj="`cat "${projdir}/inst/tcl-pkg-name"`"
-		fi
-		echo "	Tcl_StaticPackage(0, \"${proj}\", ${lib_init_func}, NULL);" >> kitInit-libs.h
-	done
+	printf '%s' "${libs_static_packages}" >> kitInit-libs.h
 	echo '	return;' >> kitInit-libs.h
 	echo '}' >> kitInit-libs.h
 

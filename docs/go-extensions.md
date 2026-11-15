@@ -123,6 +123,12 @@ capitalized) as a Go function using `//export <Ext>_Init`. The build system
 detects this and emits `Tcl_StaticPackage()` registration into `kitInit-libs.h`
 alongside C extensions. No manual registration files are needed.
 
+An extension whose commands are safe for safe interpreters also exports
+`<Ext>_SafeInit` (`//export <Ext>_SafeInit`); it is passed to
+`Tcl_StaticPackage()` as the safe init function, so `load {} <Ext> $child`
+works in a safe interp. Without it, Tcl refuses such a load, as for C
+extensions without one. `gotest` shows the pattern.
+
 **Key rules:**
 - No `#cgo CFLAGS:` or `#cgo LDFLAGS:` directives are needed. The Makefile
   sets `CGO_CFLAGS` and `CGO_LDFLAGS` as environment variables, which apply
@@ -150,9 +156,10 @@ The `DC_FIND_GOKIT_LIBS` macro in `aclocal.m4`:
    - A blank import line for `kitInit-libs.go`
    - A `require` entry for `go.mod`
    - A `replace` entry pointing to the local source path
-   - If an `<Ext>_Init` function is found in the `.go` files, an `extern`
-     declaration is written to `kitInit-libs.h` and the init function is
-     added to `libs_init_funcs` for `Tcl_StaticPackage()` registration
+   - If a `//export <Ext>_Init` line is found in the `.go` files, an `extern`
+     declaration is written to `kitInit-libs.h` and `DC_ADD_STATIC_PACKAGE`
+     adds its `Tcl_StaticPackage()` call, with `<Ext>_SafeInit` if a
+     `//export <Ext>_SafeInit` line is found
 5. Generates `gokit/kitInit-libs.go`
 6. Appends `require`/`replace` blocks to `gokit/go.mod` when extensions were
    found
