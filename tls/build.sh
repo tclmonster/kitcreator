@@ -2,10 +2,10 @@
 
 # BuildCompatible: KitCreator
 
-version="2.0"
-commit_hash="1a14498b60"
+version="2.0.1"
+commit_hash="96955ad181"
 url="https://core.tcl-lang.org/tcltls/tarball/${commit_hash}/tcltls-${commit_hash}.tar.gz"
-sha256='a6a556336bf7846dc7791f33fc615ee7de631dc544f3282d515f45330f1c4577'
+sha256='b4b29d5a18a64dfaaf09fe6e01c2a127c1e17ec06c23527feb6629b435a74d19'
 configure_extra=(--enable-deterministic --with-tclinclude=${KITCREATOR_DIR}/tcl/inst/include)
 
 function buildSSLLibrary() {
