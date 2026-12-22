@@ -41,7 +41,7 @@ jobs:
     runs-on: macos-15
     strategy:
       matrix:
-        tcl_tk_version: ['8.6.17', '9.0.4']
+        tcl_tk_version: ['8.6.19', '9.0.5']
     steps:
       - uses: actions/checkout@v4
 

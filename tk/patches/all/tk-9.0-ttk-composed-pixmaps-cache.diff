@@ -5,7 +5,7 @@ XRender on X11 (--enable-xrender) and GDI AlphaBlend on Windows.
 diff -ruN A/generic/tkImgPhInstance.c B/generic/tkImgPhInstance.c
 --- A/generic/tkImgPhInstance.c
 +++ B/generic/tkImgPhInstance.c
-@@ -616,6 +616,55 @@
+@@ -663,6 +663,55 @@
  /*
   *----------------------------------------------------------------------
   *
@@ -61,7 +61,7 @@ diff -ruN A/generic/tkImgPhInstance.c B/generic/tkImgPhInstance.c
   * TkImgPhotoDisplay --
   *
   *	This function is invoked to draw a photo image.
-@@ -682,6 +731,40 @@
+@@ -745,6 +794,40 @@
  	Tk_ErrorHandler handler;
  	XImage *bgImg = NULL;
  
@@ -105,7 +105,7 @@ diff -ruN A/generic/tkImgPhInstance.c B/generic/tkImgPhInstance.c
 diff -ruN A/generic/tkInt.h B/generic/tkInt.h
 --- A/generic/tkInt.h
 +++ B/generic/tkInt.h
-@@ -1220,6 +1220,8 @@
+@@ -1239,6 +1239,8 @@
  MODULE_SCOPE int	TkPostscriptImage(Tcl_Interp *interp, Tk_Window tkwin,
  			    Tk_PostscriptInfo psInfo, XImage *ximage,
  			    int x, int y, int width, int height);
@@ -175,7 +175,7 @@ diff -ruN A/generic/ttk/ttkElements.c B/generic/ttk/ttkElements.c
  /*----------------------------------------------------------------------
   * +++ Border element.
   */
-@@ -2008,14 +2031,29 @@
+@@ -2011,14 +2034,29 @@
  TtkElements_Init(Tcl_Interp *interp)
  {
      Ttk_Theme theme =  Ttk_GetDefaultTheme(interp);
@@ -210,7 +210,7 @@ diff -ruN A/generic/ttk/ttkElements.c B/generic/ttk/ttkElements.c
 diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
 --- A/generic/ttk/ttkImage.c
 +++ B/generic/ttk/ttkImage.c
-@@ -11,38 +11,36 @@
+@@ -11,10 +11,21 @@
   */
  
  #include "tkInt.h"
@@ -233,17 +233,17 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
  /*------------------------------------------------------------------------
   * +++ ImageSpec management.
   */
- 
+@@ -37,7 +48,7 @@
  struct TtkImageSpec {
      Tk_Image		baseImage;	/* Base image to use */
--    int		mapCount;	/* #state-specific overrides */
-+    Tcl_Obj		*baseName;	/* Name of base image */
+     Tcl_Obj		*baseName;	/* Name of base image */
+-    int			mapCount;	/* #state-specific overrides */
 +    Tcl_Size		mapCount;	/* #state-specific overrides */
      Ttk_StateSpec	*states;	/* array[mapCount] of states ... */
      Tk_Image		*images;	/* ... per-state images to use */
-+    Tcl_Obj		**names;	/* array[mapCount] of image names */
-     Tk_ImageChangedProc *imageChanged;
-     void		*imageChangedClientData;
+     Tcl_Obj		**names;	/* array[mapCount] of image names */
+@@ -47,21 +58,6 @@
+     DisplayImages	*otherDisplays;	/* Images for other displays. */
  };
  
 -/* NullImageChanged --
@@ -264,40 +264,20 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
  /* ImageSpecImageChanged --
   *     Image changes should trigger a repaint.
   */
-@@ -85,9 +83,11 @@
- 
-     imageSpec = (Ttk_ImageSpec *)ckalloc(sizeof(*imageSpec));
-     imageSpec->baseImage = 0;
-+    imageSpec->baseName = 0;
-     imageSpec->mapCount = 0;
-     imageSpec->states = 0;
-     imageSpec->images = 0;
-+    imageSpec->names = 0;
-     imageSpec->imageChanged = imageChangedProc;
-     imageSpec->imageChangedClientData = imageChangedClientData;
- 
-@@ -106,8 +106,9 @@
+@@ -210,9 +206,9 @@
      }
  
      n = (objc - 1) / 2;
 -    imageSpec->states = (Ttk_StateSpec *)ckalloc(n * sizeof(Ttk_StateSpec));
 -    imageSpec->images = (Tk_Image *)ckalloc(n * sizeof(Tk_Image));
+-    imageSpec->names = (Tcl_Obj **)ckalloc(n * sizeof(Tcl_Obj *));
 +    imageSpec->states = (Ttk_StateSpec *)Tcl_Alloc(n * sizeof(Ttk_StateSpec));
 +    imageSpec->images = (Tk_Image *)Tcl_Alloc(n * sizeof(Tk_Image));
 +    imageSpec->names = (Tcl_Obj **)Tcl_Alloc(n * sizeof(Tcl_Obj *));
  
      /* Get base image:
      */
-@@ -116,6 +117,8 @@
-     if (!imageSpec->baseImage) {
- 	goto error;
-     }
-+    imageSpec->baseName = objv[0];
-+    Tcl_IncrRefCount(imageSpec->baseName);
- 
-     /* Extract state and image specifications:
-      */
-@@ -130,10 +133,12 @@
+@@ -237,7 +233,7 @@
  	imageSpec->states[i] = state;
  
  	imageSpec->images[i] = Tk_GetImage(
@@ -306,32 +286,21 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
  	if (imageSpec->images[i] == NULL) {
  	    goto error;
  	}
-+	imageSpec->names[i] = objv[2*i + 2];
-+	Tcl_IncrRefCount(imageSpec->names[i]);
- 	imageSpec->mapCount = i+1;
-     }
- 
-@@ -153,11 +158,16 @@
- 
-     for (i=0; i < imageSpec->mapCount; ++i) {
- 	Tk_FreeImage(imageSpec->images[i]);
-+	if (imageSpec->names && imageSpec->names[i]) {
-+	    Tcl_DecrRefCount(imageSpec->names[i]);
-+	}
-     }
+@@ -272,9 +268,9 @@
  
      if (imageSpec->baseImage) { Tk_FreeImage(imageSpec->baseImage); }
+     if (imageSpec->baseName) { Tcl_DecrRefCount(imageSpec->baseName); }
 -    if (imageSpec->states) { ckfree(imageSpec->states); }
 -    if (imageSpec->images) { ckfree(imageSpec->images); }
-+    if (imageSpec->baseName) { Tcl_DecrRefCount(imageSpec->baseName); }
+-    if (imageSpec->names) { ckfree(imageSpec->names); }
 +    if (imageSpec->states) { Tcl_Free(imageSpec->states); }
 +    if (imageSpec->images) { Tcl_Free(imageSpec->images); }
 +    if (imageSpec->names) { Tcl_Free(imageSpec->names); }
  
      ckfree(imageSpec);
  }
-@@ -179,6 +189,24 @@
-     return imageSpec->baseImage;
+@@ -306,6 +302,24 @@
+     return baseImage;
  }
  
 +#if !defined(TK_NO_DOUBLE_BUFFERING) || defined(TTK_TILE_BATCH)
@@ -355,7 +324,7 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
  /*------------------------------------------------------------------------
   * +++ Drawing utilities.
   */
-@@ -207,6 +235,205 @@
+@@ -334,6 +348,205 @@
  static Ttk_Box BPadding(Ttk_Box b, Ttk_Padding p)
      { return Ttk_MakeBox(b.x, b.y+b.height-p.bottom, b.width, p.bottom); }
  
@@ -561,7 +530,7 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
  /* Ttk_Fill --
   *	Fill the destination area of the drawable by replicating
   *	the source area of the image.
-@@ -228,7 +455,7 @@
+@@ -355,7 +568,7 @@
  
      for (x = dst.x; x < dr; x += src.width) {
  	int cw = MIN(src.width, dr - x);
@@ -570,7 +539,7 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
  	    int ch = MIN(src.height, db - y);
  	    Tk_RedrawImage(image, src.x, src.y, cw, ch, d, x, y);
  	}
-@@ -251,9 +478,16 @@
+@@ -378,9 +591,16 @@
   *	Fill successive horizontal stripes of the destination drawable.
   */
  static void Ttk_Tile(
@@ -588,7 +557,7 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
      Ttk_Stripe(tkwin, d, image, TPadding(src,p), TPadding(dst,p), p);
      Ttk_Stripe(tkwin, d, image, MPadding(src,p), MPadding(dst,p), p);
      Ttk_Stripe(tkwin, d, image, BPadding(src,p), BPadding(dst,p), p);
-@@ -261,6 +495,11 @@
+@@ -388,6 +608,11 @@
  
  /*------------------------------------------------------------------------
   * +++ Image element definition.
@@ -600,7 +569,7 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
   */
  
  typedef struct {		/* ClientData for image elements */
-@@ -270,6 +509,7 @@
+@@ -397,6 +622,7 @@
      Ttk_Sticky sticky;		/* -stickiness specification */
      Ttk_Padding border;		/* Fixed border region */
      Ttk_Padding padding;	/* Internal padding */
@@ -608,7 +577,7 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
  
  #ifdef TILE_07_COMPAT
      Ttk_ResourceCache cache;	/* Resource cache for images */
-@@ -277,6 +517,22 @@
+@@ -404,6 +630,22 @@
  #endif
  } ImageData;
  
@@ -631,7 +600,7 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
  static void FreeImageData(void *clientData)
  {
      ImageData *imageData = (ImageData *)clientData;
-@@ -287,6 +543,74 @@
+@@ -414,6 +656,74 @@
      ckfree(clientData);
  }
  
@@ -706,7 +675,7 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
  static void ImageElementSize(
      void *clientData,
      TCL_UNUSED(void *), /* elementRecord */
-@@ -321,6 +645,7 @@
+@@ -448,6 +758,7 @@
  {
      ImageData *imageData = (ImageData *)clientData;
      Tk_Image image = 0;
@@ -714,7 +683,7 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
      int imgWidth, imgHeight;
      Ttk_Box src, dst;
  
-@@ -342,11 +667,29 @@
+@@ -469,11 +780,29 @@
  	return;
      }
  
@@ -745,7 +714,7 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
  }
  
  static const Ttk_ElementSpec ImageElementSpec =
-@@ -375,6 +718,7 @@
+@@ -502,6 +831,7 @@
  
      Ttk_ImageSpec *imageSpec = 0;
      ImageData *imageData = 0;
@@ -753,7 +722,7 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
      int padding_specified = 0;
      Tcl_Size i;
  
-@@ -385,12 +729,16 @@
+@@ -512,12 +842,16 @@
  	return TCL_ERROR;
      }
  
@@ -772,7 +741,7 @@ diff -ruN A/generic/ttk/ttkImage.c B/generic/ttk/ttkImage.c
      imageData->imageSpec = imageSpec;
      imageData->minWidth = imageData->minHeight = -1;
      imageData->sticky = TTK_FILL_BOTH;
-@@ -452,11 +800,15 @@
+@@ -579,11 +913,15 @@
  	}
      }
  
@@ -1331,24 +1300,24 @@ diff -ruN A/generic/ttk/ttkThemeInt.h B/generic/ttk/ttkThemeInt.h
 diff -ruN A/macosx/configure B/macosx/configure
 --- A/macosx/configure
 +++ B/macosx/configure
-@@ -682,6 +682,8 @@
+@@ -683,6 +683,8 @@
  CC_FOR_BUILD
  CUPS_LIBS
  CUPS_CFLAGS
 +XRENDER_LIBS
 +XRENDER_CFLAGS
  UNIX_FONT_OBJS
+ XFT_DEPS
  XFT_LIBS
- XFT_CFLAGS
-@@ -797,6 +799,7 @@
+@@ -800,6 +802,7 @@
  enable_aqua
  with_x
  enable_xft
 +enable_xrender
  enable_libcups
  enable_xss
- enable_framework
-@@ -1451,6 +1454,8 @@
+ enable_xrandr
+@@ -1455,6 +1458,8 @@
    --enable-symbols        build with debugging symbols (default: off)
    --enable-aqua=yes|no    use Aqua windowingsystem on Mac OS X (default: no)
    --enable-xft            use freetype/fontconfig/xft (default: on)
@@ -1356,8 +1325,8 @@ diff -ruN A/macosx/configure B/macosx/configure
 +                          (default: yes)
    --enable-libcups        use libcups (default: on)
    --enable-xss            use XScreenSaver for activity timer (default: on)
-   --enable-framework      package shared libraries in MacOSX frameworks
-@@ -8665,6 +8670,127 @@
+   --enable-xrandr         use XRandR to track screen size changes (default:
+@@ -8879,6 +8884,127 @@
  fi
  
  #--------------------------------------------------------------------
@@ -1488,15 +1457,15 @@ diff -ruN A/macosx/configure B/macosx/configure
 diff -ruN A/unix/Makefile.in B/unix/Makefile.in
 --- A/unix/Makefile.in
 +++ B/unix/Makefile.in
-@@ -157,7 +157,7 @@
+@@ -158,7 +158,7 @@
  # Linker switch(es) to use to link with the X11 library archive (the
  # configure script will try to set this value automatically, but you
  # can override it).
 -X11_LIB_SWITCHES	= $(XFT_LIBS) @XLIBSW@
 +X11_LIB_SWITCHES	= $(XFT_LIBS) $(XRENDER_LIBS) @XLIBSW@
  
- 
  # To turn off the security checks that disallow incoming sends when
+ # the X server appears to be insecure, reverse the comments on the
 @@ -299,6 +299,10 @@
  XFT_CFLAGS		= @XFT_CFLAGS@
  XFT_LIBS		= @XFT_LIBS@
@@ -1509,26 +1478,26 @@ diff -ruN A/unix/Makefile.in B/unix/Makefile.in
  CUPS_CFLAGS		= @CUPS_CFLAGS@
  CUPS_LIBS		= @CUPS_LIBS@
 @@ -339,7 +343,8 @@
- ${@TK_WINDOWINGSYSTEM@_INCLUDES} ${CFLAGS} ${CFLAGS_WARNING} \
- ${SHLIB_CFLAGS} -I${TCL_GENERIC_DIR} -I${TCL_PLATFORM_DIR} ${AC_FLAGS} \
- ${PROTO_FLAGS} ${SECURITY_FLAGS} ${MEM_DEBUG_FLAGS} ${KEYSYM_FLAGS} \
--${NO_DEPRECATED_FLAGS} -DTCL_UTF_MAX=4 @EXTRA_CC_SWITCHES@
-+${NO_DEPRECATED_FLAGS} -DTCL_UTF_MAX=4 @EXTRA_CC_SWITCHES@ \
-+$(XRENDER_CFLAGS)
+ 	${@TK_WINDOWINGSYSTEM@_INCLUDES} ${CFLAGS} ${CFLAGS_WARNING} \
+ 	${SHLIB_CFLAGS} ${TCL_INCLUDES} ${AC_FLAGS} \
+ 	${PROTO_FLAGS} ${SECURITY_FLAGS} ${MEM_DEBUG_FLAGS} ${KEYSYM_FLAGS} \
+-	${NO_DEPRECATED_FLAGS} @EXTRA_CC_SWITCHES@
++	${NO_DEPRECATED_FLAGS} @EXTRA_CC_SWITCHES@ \
++	$(XRENDER_CFLAGS)
  
  CC_SWITCHES = $(CC_SWITCHES_NO_STUBS) @TCL_STUB_FLAGS@
  
-@@ -348,7 +353,8 @@
+@@ -347,7 +352,8 @@
+ 
  DEPEND_SWITCHES = -I${UNIX_DIR} -I${GENERIC_DIR} -I${BMAP_DIR} \
- ${@TK_WINDOWINGSYSTEM@_INCLUDES} ${CFLAGS} -I${TCL_GENERIC_DIR} \
- -I${TCL_PLATFORM_DIR} ${AC_FLAGS} ${PROTO_FLAGS} ${SECURITY_FLAGS} \
--${MEM_DEBUG_FLAGS} ${KEYSYM_FLAGS} @EXTRA_CC_SWITCHES@
-+${MEM_DEBUG_FLAGS} ${KEYSYM_FLAGS} @EXTRA_CC_SWITCHES@ \
-+$(XRENDER_CFLAGS)
+ 	${@TK_WINDOWINGSYSTEM@_INCLUDES} ${CFLAGS} ${TCL_INCLUDES} ${AC_FLAGS} ${PROTO_FLAGS} ${SECURITY_FLAGS} \
+-	${MEM_DEBUG_FLAGS} ${KEYSYM_FLAGS} @EXTRA_CC_SWITCHES@
++	${MEM_DEBUG_FLAGS} ${KEYSYM_FLAGS} @EXTRA_CC_SWITCHES@ \
++	$(XRENDER_CFLAGS)
  
  WISH_OBJS = tkAppInit.o
  
-@@ -384,7 +390,8 @@
+@@ -383,7 +389,8 @@
  TTK_OBJS = \
  	ttkBlink.o ttkButton.o ttkCache.o ttkClamTheme.o ttkClassicTheme.o \
  	ttkDefaultTheme.o ttkElements.o ttkEntry.o ttkFrame.o ttkImage.o \
@@ -1538,7 +1507,7 @@ diff -ruN A/unix/Makefile.in B/unix/Makefile.in
  	ttkPanedwindow.o ttkProgress.o ttkScale.o ttkScrollbar.o ttkScroll.o \
  	ttkSeparator.o ttkSquare.o ttkState.o \
  	ttkTagSet.o ttkTheme.o ttkTrace.o ttkTrack.o ttkTreeview.o \
-@@ -486,6 +493,7 @@
+@@ -485,6 +492,7 @@
  	$(TTK_DIR)/ttkLabel.c \
  	$(TTK_DIR)/ttkLayout.c \
  	$(TTK_DIR)/ttkManager.c \
@@ -1546,7 +1515,7 @@ diff -ruN A/unix/Makefile.in B/unix/Makefile.in
  	$(TTK_DIR)/ttkNotebook.c \
  	$(TTK_DIR)/ttkPanedwindow.c \
  	$(TTK_DIR)/ttkProgress.c \
-@@ -1514,6 +1522,9 @@
+@@ -1532,6 +1540,9 @@
  ttkLayout.o: $(TTK_DIR)/ttkLayout.c
  	$(CC) -c $(CC_SWITCHES) $(TTK_DIR)/ttkLayout.c
  
@@ -1575,24 +1544,24 @@ diff -ruN A/unix/README B/unix/README
 diff -ruN A/unix/configure B/unix/configure
 --- A/unix/configure
 +++ B/unix/configure
-@@ -682,6 +682,8 @@
+@@ -683,6 +683,8 @@
  CC_FOR_BUILD
  CUPS_LIBS
  CUPS_CFLAGS
 +XRENDER_LIBS
 +XRENDER_CFLAGS
  UNIX_FONT_OBJS
+ XFT_DEPS
  XFT_LIBS
- XFT_CFLAGS
-@@ -797,6 +799,7 @@
+@@ -800,6 +802,7 @@
  enable_aqua
  with_x
  enable_xft
 +enable_xrender
  enable_libcups
  enable_xss
- enable_framework
-@@ -1451,6 +1454,8 @@
+ enable_xrandr
+@@ -1455,6 +1458,8 @@
    --enable-symbols        build with debugging symbols (default: off)
    --enable-aqua=yes|no    use Aqua windowingsystem on Mac OS X (default: no)
    --enable-xft            use freetype/fontconfig/xft (default: on)
@@ -1600,8 +1569,8 @@ diff -ruN A/unix/configure B/unix/configure
 +                          (default: yes)
    --enable-libcups        use libcups (default: on)
    --enable-xss            use XScreenSaver for activity timer (default: on)
-   --enable-framework      package shared libraries in MacOSX frameworks
-@@ -8659,6 +8664,127 @@
+   --enable-xrandr         use XRandR to track screen size changes (default:
+@@ -8873,6 +8878,127 @@
  fi
  
  #--------------------------------------------------------------------
@@ -1732,8 +1701,8 @@ diff -ruN A/unix/configure B/unix/configure
 diff -ruN A/unix/configure.ac B/unix/configure.ac
 --- A/unix/configure.ac
 +++ B/unix/configure.ac
-@@ -424,6 +424,58 @@
- fi
+@@ -458,6 +458,58 @@
+ ])
  
  #--------------------------------------------------------------------
 +#	Check for the X RENDER extension client library (Xrender), used
@@ -1794,9 +1763,9 @@ diff -ruN A/unix/configure.ac B/unix/configure.ac
 diff -ruN A/unix/tk.pc.in B/unix/tk.pc.in
 --- A/unix/tk.pc.in
 +++ B/unix/tk.pc.in
-@@ -12,5 +12,5 @@
- Version: @TK_VERSION@@TK_PATCH_LEVEL@
+@@ -13,5 +13,5 @@
  Requires: tcl >= 9.0
+ Requires.private: x11 @XFT_DEPS@
  Libs: -L${libdir} @TK_LIB_FLAG@ @TK_STUB_LIB_FLAG@
 -Libs.private: @XFT_LIBS@ @XLIBSW@
 +Libs.private: @XFT_LIBS@ @XRENDER_LIBS@ @XLIBSW@
@@ -1804,9 +1773,9 @@ diff -ruN A/unix/tk.pc.in B/unix/tk.pc.in
 diff -ruN A/unix/tkConfig.h.in B/unix/tkConfig.h.in
 --- A/unix/tkConfig.h.in
 +++ B/unix/tkConfig.h.in
-@@ -91,6 +91,9 @@
- /* Have we turned on XFT (antialiased fonts)? */
- #undef HAVE_XFT
+@@ -94,6 +94,9 @@
+ /* Is XRandR available? */
+ #undef HAVE_XRANDR
  
 +/* Have we turned on XRender (photo image compositing)? */
 +#undef HAVE_XRENDER
@@ -2015,7 +1984,7 @@ diff -ruN A/unix/tkUnixPort.h B/unix/tkUnixPort.h
 diff -ruN A/win/Makefile.in B/win/Makefile.in
 --- A/win/Makefile.in
 +++ B/win/Makefile.in
-@@ -423,6 +423,7 @@
+@@ -425,6 +425,7 @@
  	ttkLabel.$(OBJEXT) \
  	ttkLayout.$(OBJEXT) \
  	ttkManager.$(OBJEXT) \
@@ -2026,7 +1995,7 @@ diff -ruN A/win/Makefile.in B/win/Makefile.in
 diff -ruN A/win/configure B/win/configure
 --- A/win/configure
 +++ B/win/configure
-@@ -4746,7 +4746,7 @@
+@@ -4781,7 +4781,7 @@
  	SHLIB_LD_LIBS='${LIBS}'
  	LIBS="-lnetapi32 -lkernel32 -luser32 -ladvapi32 -luserenv -lws2_32"
  	# mingw needs to link ole32 and oleaut32 for [send], but MSVC doesn't
@@ -2035,7 +2004,7 @@ diff -ruN A/win/configure B/win/configure
  	STLIB_LD='${AR} cr'
  	RC_OUT=-o
  	RC_TYPE=
-@@ -4960,7 +4960,7 @@
+@@ -4995,7 +4995,7 @@
  	    LINKBIN="link"
  	fi
  

@@ -6,7 +6,7 @@ an error; an application that wants AppleScript to drive it defines its own
 diff -ruN A/library/tk.tcl B/library/tk.tcl
 --- A/library/tk.tcl
 +++ B/library/tk.tcl
-@@ -681,14 +681,14 @@
+@@ -686,14 +686,14 @@
  }
  
  if {[tk windowingsystem] eq "aqua"} {
@@ -16,12 +16,12 @@ diff -ruN A/library/tk.tcl B/library/tk.tcl
 +    # defines its own handlers after loading Tk.
      proc ::tk::mac::DoScriptFile {file} {
 -	uplevel #0 $file
--    	source -encoding utf-8 $file
+-	source -encoding utf-8 $file
 +	return -code error "AppleScript \"do script\" is disabled in this application"
      }
      proc ::tk::mac::DoScriptText {script} {
 -	uplevel #0 $script
--    	eval $script
+-	eval $script
 +	return -code error "AppleScript \"do script\" is disabled in this application"
      }
  }

@@ -1,0 +1,14 @@
+Clear each allocated Proc.  Tcl 8.6.19 and 9.0.5 added Proc.flags; left
+uninitialized, Tcl may take the proc for a lambda and free its Command.
+
+diff -ruN A/cmpRead.c B/cmpRead.c
+--- A/cmpRead.c
++++ B/cmpRead.c
+@@ -2570,6 +2570,7 @@
+      */
+ 
+     procPtr = (Proc*)Tcl_Alloc(sizeof(Proc));
++    memset(procPtr, 0, sizeof(Proc));
+     procPtr->iPtr = NULL;
+     procPtr->refCount = 0;
+     procPtr->cmdPtr = NULL;
