@@ -28,7 +28,7 @@ set release_query {
     }
 }
 set release_query [string map [list @TAG@  $tag_name \
-                                    @NAME@ "TclMonster kits ([clock format [clock seconds] -format {%Y-%m-%d}])"] \
+                                    @NAME@ "TclMonster kits $tag_name ([clock format [clock seconds] -format {%Y-%m-%d}])"] \
                        $release_query]
 
 set release_url $api_url/repos/$owner/$repo/releases
@@ -141,7 +141,7 @@ foreach kit_os {Linux macOS Windows} {
         }
         set asset [lindex $pair 0]
         set asset_info [lindex $pair 1]
-        lassign [regexp -inline -- {((?:lib)?tclkit(?:sh|-sdk)?)-([0-9.]+)-([^-]+)-} $asset] \
+        lassign [regexp -inline -- {((?:lib)?tclkit(?:sh|-sdk)?)-([0-9.]+)-(?:r[0-9.]+-)?([^-]+)-} $asset] \
             _ asset_prefix asset_version asset_arch
 
         set has_tk  {}

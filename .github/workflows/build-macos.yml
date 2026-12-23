@@ -87,7 +87,7 @@ jobs:
           arch=$(uname -m)
           os=$(echo "$(uname)$(uname -r)" | tr '[:upper:]' '[:lower:]')
           cat <<EOF > $GITHUB_ENV
-          suffix=${arch}-apple-${os}
+          suffix=${{ github.ref_type == 'tag' && format('r{0}-', github.ref_name) || '' }}${arch}-apple-${os}
           EOF
 
       - name: Basekit

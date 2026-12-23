@@ -48,7 +48,7 @@ jobs:
     env:
       arch:          ${{matrix.platform.arch}}
       pkg_prefix:    ${{matrix.platform.pkg_prefix}}
-      suffix:        ${{matrix.platform.arch}}-linux-gnu
+      suffix:        ${{ github.ref_type == 'tag' && format('r{0}-', github.ref_name) || '' }}${{matrix.platform.arch}}-linux-gnu
       KC_TLS_SSLDIR: ${{matrix.platform.pcdir}}
       CC:            ${{matrix.platform.cross_pfx}}-gcc
       CXX:           ${{matrix.platform.cross_pfx}}-g++
