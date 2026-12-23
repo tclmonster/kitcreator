@@ -314,7 +314,7 @@ namespace eval ::monocypher::test {
 		set signer [monocypher::signer new]
 		set signature [$signer sign abc]
 		list [monocypher::verify [$signer public] abd $signature] \
-			[monocypher::verify [$signer public] abc [string replace $signature 0 0 x]]
+			[monocypher::verify [$signer public] abc [lindex [tampered $signature] 0]]
 	} -cleanup {
 		$signer destroy
 	} -result {0 0}
