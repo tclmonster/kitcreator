@@ -1,10 +1,11 @@
 Give the filesystem a renameFileProc.  Without one, Tcl_FSRenameFile reports
-EXDEV and "file rename" copies and deletes, so a handler that keeps anything
-about a file (a catalog's tags) loses it.  A rename within one mount is now
-handed to the handler as "renamefile root relative actualpath destRelative";
-a handler answering with success or a POSIX error has done the rename, and
-any other error (as from one without renamefile) falls back to the copy and
-delete as before.  A rename between two mounts is not offered to either.
+EXDEV and "file rename" copies and deletes, so a handler that keeps its own
+record of a file (metadata, an index) sees a new file and loses that record.
+A rename within one mount is now handed to the handler as "renamefile root
+relative actualpath destRelative"; a handler answering with success or a POSIX
+error has done the rename, and any other error (as from one without
+renamefile) falls back to the copy and delete as before.  A rename between two
+mounts is not offered to either.
 
 diff -ruN A/doc/vfs-fsapi.man B/doc/vfs-fsapi.man
 --- A/doc/vfs-fsapi.man
