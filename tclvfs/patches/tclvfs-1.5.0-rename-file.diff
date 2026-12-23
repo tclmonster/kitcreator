@@ -1,0 +1,136 @@
+Give the filesystem a renameFileProc.  Without one, Tcl_FSRenameFile reports
+EXDEV and "file rename" copies and deletes, so a handler that keeps anything
+about a file (a catalog's tags) loses it.  A rename within one mount is now
+handed to the handler as "renamefile root relative actualpath destRelative";
+a handler answering with success or a POSIX error has done the rename, and
+any other error (as from one without renamefile) falls back to the copy and
+delete as before.  A rename between two mounts is not offered to either.
+
+diff -ruN A/doc/vfs-fsapi.man B/doc/vfs-fsapi.man
+--- A/doc/vfs-fsapi.man
++++ B/doc/vfs-fsapi.man
+@@ -70,7 +70,8 @@
+ This argument of the handler can be one of the following
+ [method access], [method createdirectory], [method deletefile],
+ [method fileattributes], [method matchindirectory], [method open],
+-[method removedirectory], [method stat], or [method utime].
++[method removedirectory], [method renamefile], [method stat], or
++[method utime].
+ 
+ [nl]
+ 
+@@ -258,6 +259,19 @@
+ non-empty, a posix error ([const EEXIST]) has to be thrown.
+ 
+ 
++[call [cmd vfshandler] [method renamefile] [arg root] [arg relative] [arg actualpath] [arg destrelative]]
++
++Rename the given file or directory to [arg destrelative], a path in
++the same filesystem given as [arg relative] is. The generic layer asks
++only when both paths lie in this one mount; across mounts Tcl copies
++and deletes. A handler that does the rename returns normally, and one
++that cannot reports it with a posix error. Unlike the other
++subcommands, a tcl error means the handler has no [method renamefile],
++and Tcl copies and deletes instead, so a handler written before it
++works as it did. [cmd {file rename}] refuses an existing target unless
++[option -force] was given before the handler is asked, so a target
++that exists when it is asked was given with [option -force].
++
+ [call [cmd vfshandler] [method stat] [arg root] [arg relative] [arg actualpath]]
+ 
+ The result has to be a list of keys and values, in a format acceptable
+diff -ruN A/generic/vfs.c B/generic/vfs.c
+--- A/generic/vfs.c
++++ B/generic/vfs.c
+@@ -187,6 +187,7 @@
+ static Tcl_FSDeleteFileProc VfsDeleteFile;
+ static Tcl_FSCreateDirectoryProc VfsCreateDirectory;
+ static Tcl_FSRemoveDirectoryProc VfsRemoveDirectory;
++static Tcl_FSRenameFileProc VfsRenameFile;
+ static Tcl_FSFileAttrStringsProc VfsFileAttrStrings;
+ static Tcl_FSFileAttrsGetProc VfsFileAttrsGet;
+ static Tcl_FSFileAttrsSetProc VfsFileAttrsSet;
+@@ -246,8 +247,7 @@
+     &VfsDeleteFile,
+     /* No copy file - fallback will occur at Tcl level */
+     NULL,
+-    /* No rename file - fallback will occur at Tcl level */
+-    NULL,
++    &VfsRenameFile,
+     /* No copy directory - fallback will occur at Tcl level */
+     NULL,
+     /* Use stat for lstat */
+@@ -1758,6 +1758,73 @@
+     return returnVal;
+ }
+ 
++/*
++ * A rename within one mount is handed to its handler as
++ *
++ *	renamefile root relative actualpath destRelative
++ *
++ * so a filesystem can move a file and keep what it knows of it.  An answer
++ * other than success or a POSIX error means the handler has no renamefile,
++ * and Tcl copies and deletes, as it does across filesystems.
++ */
++
++/* Asks Tcl to copy and delete instead (RENAMEFILEPROC in FileSystem.3). */
++static int
++VfsRenameFallback(void)
++{
++    Tcl_SetErrno(EXDEV);
++    return TCL_ERROR;
++}
++
++static int
++VfsRenameFile(
++    Tcl_Obj *srcPathPtr,	/* Pathname of the file to be renamed. */
++    Tcl_Obj *destPathPtr)	/* Its new pathname. */
++{
++    VfsNativeRep *srcRep, *destRep;
++    Tcl_Obj *mountCmd, *destCmd, *destRelative;
++    Tcl_Size destLen;
++    Tcl_InterpState savedResult;
++    int returnVal;
++    Tcl_Interp* interp;
++
++    srcRep = VfsGetNativePath(srcPathPtr);
++    destRep = VfsGetNativePath(destPathPtr);
++    if (srcRep == NULL || destRep == NULL || srcRep->fsCmd != destRep->fsCmd) {
++	return VfsRenameFallback();
++    }
++
++    /* Each command ends: renamefile root relative actualpath. */
++    destCmd = VfsBuildCommandForPath(NULL, "renamefile", destPathPtr);
++    if (destCmd == NULL) {
++	return VfsRenameFallback();
++    }
++    mountCmd = VfsBuildCommandForPath(&interp, "renamefile", srcPathPtr);
++    if (mountCmd == NULL) {
++	Tcl_DecrRefCount(destCmd);
++	return VfsRenameFallback();
++    }
++    Tcl_ListObjLength(NULL, destCmd, &destLen);
++    Tcl_ListObjIndex(NULL, destCmd, destLen - 2, &destRelative);
++    Tcl_ListObjAppendElement(NULL, mountCmd, destRelative);
++    Tcl_DecrRefCount(destCmd);
++
++    savedResult = Tcl_SaveInterpState(interp, TCL_OK);
++    returnVal = Tcl_EvalObjEx(interp, mountCmd,
++			      TCL_EVAL_GLOBAL | TCL_EVAL_DIRECT);
++    Tcl_RestoreInterpState(interp, savedResult);
++    Tcl_DecrRefCount(mountCmd);
++
++    if (returnVal == TCL_OK) {
++	return TCL_OK;
++    }
++    if (returnVal == TCLVFS_POSIXERROR) {
++	/* errno is the handler's. */
++	return TCL_ERROR;
++    }
++    return VfsRenameFallback();
++}
++
+ static const char * CONST86 *
+ VfsFileAttrStrings(
+     Tcl_Obj* pathPtr,
