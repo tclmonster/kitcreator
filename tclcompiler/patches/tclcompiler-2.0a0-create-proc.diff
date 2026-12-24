@@ -1,0 +1,45 @@
+Let TclCreateProc allocate each Proc, because its size varies between patch
+releases: 8.6.19 and 9.0.5 added Proc.flags. Allocated here, flags was left
+unset, and Tcl could take the proc for a lambda and free its Command.
+
+diff -ruN A/cmpWrite.c B/cmpWrite.c
+--- A/cmpWrite.c
++++ B/cmpWrite.c
+@@ -2594,6 +2594,7 @@
+ 
+     CompiledLocal* localPtr;
+     Proc* saveProcPtr;
++    Tcl_Obj* argsPtr;
+     Tcl_Obj* bodyPtr;
+     Tcl_Obj* procObjPtr;
+     Tcl_Size numArgs, i;
+@@ -2632,18 +2633,19 @@
+      * for the procedure. HOWEVER, differently from Tcl_ProcObjCmd, the
+      * command we create is just a dummy for use by the compiler code; it will
+      * be deleted after the compilation.
+-     * We increment the ref count of the procedure's body object since there
+-     * will be a reference to it in the Proc structure.
++     * We let Tcl allocate the structure, because its size varies between
++     * patch releases, and add the arguments below. The body is unshared, so
++     * TclCreateProc does not copy it.
+      */
+ 
+-    Tcl_IncrRefCount(bodyPtr);
+-
+-    procPtr = (Proc*)Tcl_Alloc(sizeof(Proc));
+-    procPtr->iPtr = iPtr;
+-    procPtr->refCount = 1;
+-    procPtr->bodyPtr = bodyPtr;
+-    procPtr->firstLocalPtr = NULL;
+-    procPtr->lastLocalPtr = NULL;
++    argsPtr = Tcl_NewObj();
++    Tcl_IncrRefCount(argsPtr);
++    result = TclCreateProc(interp, NULL, fullName, argsPtr, bodyPtr, &procPtr);
++    Tcl_DecrRefCount(argsPtr);
++    if (result != TCL_OK)
++    {
++        return result;
++    }
+ 
+     /*
+      * Break up the argument list into argument specifiers, then process
